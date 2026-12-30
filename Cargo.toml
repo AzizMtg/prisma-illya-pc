@@ -1,0 +1,44 @@
+[package]
+name = "prisma-illya"
+version = "0.1.0"
+edition = "2021"
+publish = false
+repository = "https://github.com/AzizMtg/prisma-illya-pc"
+rust-version = "1.95"
+license = "MIT"
+
+[dependencies]
+mido = { path = "engine" }
+zakuro-core = { path = "engine/vendor/zakuro-core" }
+zakuro-common = { path = "engine/vendor/zakuro-common" }
+zakuro-fs = { path = "engine/vendor/zakuro-fs" }
+zakuro-aot = { path = "engine/vendor/zakuro-aot" }
+zakuro-gpu = { path = "engine/vendor/zakuro-gpu" }
+recomp-abi = { path = "engine/vendor/recomp-abi" }
+log = "0.4"
+env_logger = "0.11"
+sdl3 = "0.23"
+rayon = "1"
+ab_glyph = "0.2"
+
+[features]
+# Builds SDL3 from source and links it in, for release builds that ship no SDL3.dll.
+bundled-sdl = ["sdl3/build-from-source-static", "mido/bundled-sdl"]
+
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"
+
+[profile.dev]
+opt-level = 1
+debug = true
+
+# a plain debug build is unusably slow, so the hot crates get optimized even in dev
+[profile.dev.package.zakuro-cpu]
+opt-level = 3
+[profile.dev.package.zakuro-gpu]
+opt-level = 3
+[profile.dev.package.zakuro-core]
+opt-level = 2
+[profile.dev.package.naga]
+opt-level = 3

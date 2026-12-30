@@ -1,0 +1,30 @@
+/target/
+# Game dumps and anything built from them never go in the repository,
+# wherever they are put.
+/ROM/
+*.3ds
+*.cci
+*.cia
+*.cxi
+*.app
+*.3dsx
+*.state
+*.ppm
+romfs/
+exefs/
+# Local data folders used while testing.
+/data/
+
+# patches of other people, which are theirs to share
+*.ips
+*.bps
+/Fire Emblem 3DS 60 FPS Patches/
+# Recordings with the game's sound stay local: the showcase in docs/media is silent.
+*.mp4
+*.mkv
+*.mov
+
+# The program put together to play, with a copy of the patch.
+/dist/
+/textures/
+__pycache__/
