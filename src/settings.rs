@@ -207,8 +207,10 @@ pub fn parse_language(text: &str) -> Option<bool> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    /// Whether the game runs in English, where the patch is installed, or in Japanese as it was made, see engine::english_installed.
+    /// Whether the game runs in English, where the patch is installed, or in Japanese as it was made, see english::installed.
     pub english: bool,
+    /// Whether a newer translation is downloaded by itself when the game starts.
+    pub english_updates: bool,
     pub resolution: u32,
     pub fullscreen: bool,
     pub smoothing: Switch,
@@ -217,6 +219,8 @@ pub struct Settings {
     pub vsync: Switch,
     /// Whether the story's drawings are the upscaled ones, where they are installed, see engine::hd_art.
     pub hd_art: bool,
+    /// Whether the player asked for them and they are still to be made.
+    pub hd_art_wanted: bool,
     /// The game's sound, 0 to 100.
     pub volume: u8,
     /// Whether the wheel of cards shows in fights, and then whether it goes away while it is of no use.
@@ -233,11 +237,13 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             english: true,
+            english_updates: true,
             resolution: 3,
             fullscreen: false,
             smoothing: Switch::Auto,
             vsync: Switch::Auto,
             hd_art: true,
+            hd_art_wanted: false,
             volume: 100,
             card: true,
             card_mode: Mode::Auto,
@@ -278,11 +284,13 @@ impl Settings {
         };
         match name {
             "language" => self.english = parse_language(value).unwrap_or(self.english),
+            "language_updates" => self.english_updates = on(value).unwrap_or(self.english_updates),
             "resolution" => self.resolution = value.parse().ok().filter(|r| (1..=8).contains(r)).unwrap_or(self.resolution),
             "fullscreen" => self.fullscreen = on(value).unwrap_or(self.fullscreen),
             "interpolation" => self.smoothing = Switch::parse(value).unwrap_or(self.smoothing),
             "vsync" => self.vsync = Switch::parse(value).unwrap_or(self.vsync),
             "hd_art" => self.hd_art = on(value).unwrap_or(self.hd_art),
+            "hd_art_wanted" => self.hd_art_wanted = on(value).unwrap_or(self.hd_art_wanted),
             "volume" => self.volume = value.parse().ok().filter(|v| *v <= 100).unwrap_or(self.volume),
             "card" => self.card = on(value).unwrap_or(self.card),
             "card_mode" => self.card_mode = Mode::parse(value).filter(|m| *m != Mode::Hidden).unwrap_or(self.card_mode),
@@ -307,11 +315,13 @@ impl Settings {
         let on = |b: bool| if b { "on" } else { "off" };
         let mut text = String::from("# Fate/kaleid liner Prisma Illya for PC, the options as the menu left them. Esc opens the menu in the game.\n");
         text += &format!("language = {}\n", if self.english { "english" } else { "japanese" });
+        text += &format!("language_updates = {}\n", on(self.english_updates));
         text += &format!("resolution = {}\n", self.resolution);
         text += &format!("fullscreen = {}\n", on(self.fullscreen));
         text += &format!("interpolation = {}\n", self.smoothing.name());
         text += &format!("vsync = {}\n", self.vsync.name());
         text += &format!("hd_art = {}\n", on(self.hd_art));
+        text += &format!("hd_art_wanted = {}\n", on(self.hd_art_wanted));
         text += &format!("volume = {}\n", self.volume);
         text += &format!("card = {}\n", on(self.card));
         text += &format!("card_mode = {}\n", self.card_mode.name());
@@ -375,7 +385,7 @@ mod tests {
 
     #[test]
     fn settings_come_back_as_they_were_saved() {
-        let mut settings = Settings { english: false, resolution: 5, smoothing: Switch::Off, vsync: Switch::Off, card: false, hd_art: false, volume: 40, ..Default::default() };
+        let mut settings = Settings { english: false, english_updates: false, resolution: 5, smoothing: Switch::Off, vsync: Switch::Off, card: false, hd_art: false, hd_art_wanted: true, volume: 40, ..Default::default() };
         settings.card_corner = Corner::TopLeft;
         settings.card_size = 0.52;
         settings.bind_key(0, Key::H);

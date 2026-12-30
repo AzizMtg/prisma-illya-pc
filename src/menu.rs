@@ -32,6 +32,10 @@ pub enum Effect {
     Quit,
     /// Starts the game again.
     Restart,
+    /// Downloads the English translation.
+    GetEnglish,
+    /// Makes the HD story art.
+    MakeHdArt,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +45,7 @@ enum Page {
     Card,
     Keys,
     Controls,
+    Language,
     Restart,
 }
 
@@ -52,6 +57,7 @@ impl Page {
             Page::Card => "Cards in fights",
             Page::Keys => "Keyboard controls",
             Page::Controls => "Controller controls",
+            Page::Language => "Language",
             Page::Restart => "Restart the game?",
         }
     }
@@ -63,6 +69,7 @@ impl Page {
             Page::Card => Some((Page::Main, 2)),
             Page::Keys => Some((Page::Main, 3)),
             Page::Controls => Some((Page::Main, 4)),
+            Page::Language => Some((Page::Main, LANGUAGE)),
             Page::Restart => Some((Page::Main, 6)),
         }
     }
@@ -80,9 +87,14 @@ pub struct Running {
     pub vsync: bool,
     /// Whether the upscaled drawings are in the data folder.
     pub hd_installed: bool,
+    /// How far they are, in percent, while they are being made.
+    pub hd_making: Option<u32>,
     /// Whether the English patch is in the data folder, and whether the game runs with it.
     pub english_installed: bool,
     pub english: bool,
+    /// What the download of the translation does now, while there is one, and the version downloaded.
+    pub fetching: String,
+    pub english_version: String,
 }
 
 pub struct Menu {
@@ -144,6 +156,7 @@ impl Menu {
             "card" => Page::Card,
             "keys" => Page::Keys,
             "controls" => Page::Controls,
+            "language" => Page::Language,
             "restart" => Page::Restart,
             _ => Page::Main,
         };
@@ -172,7 +185,7 @@ impl Menu {
                 .collect(),
             Page::Display => vec![
                 ("Resolution".into(), format!("{}x  ({} x {})", s.resolution, 400 * s.resolution, 240 * s.resolution)),
-                ("HD story art".into(), if self.running.hd_installed { on(s.hd_art) } else { "Not installed".into() }),
+                ("HD story art".into(), self.hd_art()),
                 ("Window".into(), if s.fullscreen { "Fullscreen" } else { "Windowed" }.into()),
                 ("Frame interpolation".into(), switch(s.smoothing)),
                 ("V-sync".into(), switch(s.vsync)),
@@ -217,7 +230,16 @@ impl Menu {
                 rows.push(("Reset to the defaults".into(), String::new()));
                 rows
             }
+            Page::Language => vec![("Language".into(), self.language()), ("Update by itself".into(), on(s.english_updates))],
             Page::Restart => vec![("No, keep playing".into(), String::new()), ("Yes, restart".into(), String::new())],
+        }
+    }
+
+    fn hd_art(&self) -> String {
+        match self.running.hd_making {
+            _ if self.running.hd_installed => if self.settings.hd_art { "On" } else { "Off" }.into(),
+            Some(percent) => format!("Being made, {percent}%"),
+            None => "Off".into(),
         }
     }
 
@@ -240,12 +262,18 @@ impl Menu {
         }
         let (r, s) = (&self.running, &self.settings);
         match (self.page, self.row) {
-            (Page::Main, LANGUAGE) if !r.english_installed => "For English, put the English patch in the data folder. The README says how.".into(),
-            (Page::Main, LANGUAGE) if s.english != r.english => "It changes when the game starts again. Save in the game first, then choose Restart the game.".into(),
-            (Page::Main, LANGUAGE) => "English with the fan translation, or the original Japanese. Both use the same saves.".into(),
+            (Page::Language, 0) if !r.fetching.is_empty() => r.fetching.clone(),
+            (Page::Language, 0) if !r.english_installed => "Enter downloads the English fan translation from its GitHub page, less than 1 MB.".into(),
+            (Page::Language, 0) if s.english != r.english => "It changes when the game starts again. Save in the game first, then choose Restart the game.".into(),
+            (Page::Language, 0) => "English with the fan translation, or the original Japanese. Both use the same saves.".into(),
+            (Page::Language, _) => {
+                let now = if r.english_version.is_empty() { String::new() } else { format!(" Now {}.", r.english_version) };
+                format!("Looks for a newer English translation when the game starts, for the next time you play.{now}")
+            }
             (Page::Display, 0) => format!("How sharp the 3D is. Higher needs a faster graphics card. It applies when the menu closes. Now {}x.", r.resolution),
             (Page::Display, 1) if r.hd_installed => "Characters, faces and backgrounds redrawn sharper by AI from your copy of the game. Off shows the original drawings.".into(),
-            (Page::Display, 1) => "Sharper characters and backgrounds, made by AI from your copy of the game. The README says how to make them.".into(),
+            (Page::Display, 1) if r.hd_making.is_some() => "You can play on, it shows by itself when it is ready. If you quit, it goes on the next time.".into(),
+            (Page::Display, 1) => "Sharper characters and backgrounds, made by AI from your game. Turning it on downloads 91 MB and takes some minutes while you play.".into(),
             (Page::Display, 3) => {
                 let now = if r.in_between { "drawing them now" } else { "not drawing them now" };
                 format!("Draws a picture between the game's own in its 30 FPS scenes. Auto does while the PC keeps full speed, {now}.")
@@ -293,6 +321,8 @@ impl Menu {
         match input {
             Input::Up => self.select((self.row + count - 1) % count),
             Input::Down => self.select((self.row + 1) % count),
+            Input::Left | Input::Right if self.needs_english() => return self.get_english(),
+            Input::Left | Input::Right if self.needs_hd_art() => return self.make_hd_art(),
             Input::Left => self.change(-1),
             Input::Right => self.change(1),
             Input::Accept => return self.accept(),
@@ -359,7 +389,8 @@ impl Menu {
         let s = &mut self.settings;
         let cycle = |at: usize, len: usize| ((at as i32 + step).rem_euclid(len as i32)) as usize;
         match (self.page, self.row) {
-            (Page::Main, LANGUAGE) if self.running.english_installed => s.english = !s.english,
+            (Page::Language, 0) if self.running.english_installed => s.english = !s.english,
+            (Page::Language, 1) => s.english_updates = !s.english_updates,
             (Page::Display, 0) => s.resolution = (s.resolution as i32 + step).clamp(1, 8) as u32,
             (Page::Display, 1) if self.running.hd_installed => s.hd_art = !s.hd_art,
             (Page::Display, 2) => s.fullscreen = !s.fullscreen,
@@ -394,6 +425,9 @@ impl Menu {
             (Page::Main, 2) => self.open_page(Page::Card),
             (Page::Main, 3) => self.open_page(Page::Keys),
             (Page::Main, 4) => self.open_page(Page::Controls),
+            (Page::Main, LANGUAGE) => self.open_page(Page::Language),
+            (Page::Language, 0) if self.needs_english() => return self.get_english(),
+            (Page::Display, 1) if self.needs_hd_art() => return self.make_hd_art(),
             (Page::Main, 6) => self.open_page(Page::Restart),
             (Page::Main, 7) => return Some(Effect::Quit),
             (Page::Keys, row) | (Page::Controls, row) if row < ACTIONS.len() => self.listening = true,
@@ -404,6 +438,30 @@ impl Menu {
             _ => self.change(1),
         }
         None
+    }
+
+    fn needs_hd_art(&self) -> bool {
+        (self.page, self.row) == (Page::Display, 1) && !self.running.hd_installed
+    }
+
+    fn make_hd_art(&mut self) -> Option<Effect> {
+        if self.running.hd_making.is_some() {
+            return None;
+        }
+        self.notice.clear();
+        self.settings.hd_art = true;
+        self.settings.hd_art_wanted = true;
+        Some(Effect::MakeHdArt)
+    }
+
+    fn needs_english(&self) -> bool {
+        (self.page, self.row) == (Page::Language, 0) && !self.running.english_installed
+    }
+
+    fn get_english(&mut self) -> Option<Effect> {
+        self.settings.english = true;
+        self.notice.clear();
+        self.running.fetching.is_empty().then_some(Effect::GetEnglish)
     }
 
     fn clear(&mut self) {
@@ -479,9 +537,8 @@ impl Menu {
     /// Whether the chosen row has a value the arrows step.
     fn steps(&self) -> bool {
         match (self.page, self.row) {
-            (Page::Display, 1) => self.running.hd_installed,
-            (Page::Main, LANGUAGE) => self.running.english_installed,
-            (page, _) => matches!(page, Page::Display | Page::Card),
+            (Page::Display, 1) => self.running.hd_making.is_none(),
+            (page, _) => matches!(page, Page::Display | Page::Card | Page::Language),
         }
     }
 }
@@ -500,7 +557,7 @@ pub fn toast(canvas: &mut Canvas, text: &str, height: u32) -> (f32, f32) {
 }
 
 /// Text broken into lines across a width, two at most.
-fn wrap(canvas: &mut Canvas, text: &str, (x, baseline): (f32, f32), width: f32, size: f32, color: Rgba) {
+pub fn wrap(canvas: &mut Canvas, text: &str, (x, baseline): (f32, f32), width: f32, size: f32, color: Rgba) {
     let mut line = String::new();
     let mut lines = Vec::new();
     for word in text.split(' ') {
@@ -532,19 +589,19 @@ fn capitalised(text: &str) -> String {
 }
 
 const DIM: Rgba = rgb(2, 20, 30, 0.6);
-const PANEL_TOP: Rgba = rgb(12, 92, 112, 0.97);
-const PANEL_BOTTOM: Rgba = rgb(5, 52, 72, 0.97);
-const GILT: Rgba = rgb(255, 190, 110, 0.95);
-const GILT_DARK: Rgba = rgb(226, 138, 76, 0.95);
-const GILT_CLEAR: Rgba = rgb(255, 190, 110, 0.0);
-const CREAM: Rgba = rgb(255, 255, 246, 1.);
-const CREAM_DIM: Rgba = rgb(206, 234, 236, 0.9);
-const GOLD: Rgba = rgb(255, 226, 140, 1.);
+pub const PANEL_TOP: Rgba = rgb(12, 92, 112, 0.97);
+pub const PANEL_BOTTOM: Rgba = rgb(5, 52, 72, 0.97);
+pub const GILT: Rgba = rgb(255, 190, 110, 0.95);
+pub const GILT_DARK: Rgba = rgb(226, 138, 76, 0.95);
+pub const GILT_CLEAR: Rgba = rgb(255, 190, 110, 0.0);
+pub const CREAM: Rgba = rgb(255, 255, 246, 1.);
+pub const CREAM_DIM: Rgba = rgb(206, 234, 236, 0.9);
+pub const GOLD: Rgba = rgb(255, 226, 140, 1.);
 const GOLD_DIM: Rgba = rgb(236, 208, 140, 0.9);
-const HINT: Rgba = rgb(160, 206, 212, 0.9);
+pub const HINT: Rgba = rgb(160, 206, 212, 0.9);
 /// The pink of the game's chosen button, which fades away to the right.
-const RED: Rgba = rgb(240, 92, 128, 0.95);
-const RED_CLEAR: Rgba = rgb(240, 92, 128, 0.0);
+pub const RED: Rgba = rgb(240, 92, 128, 0.95);
+pub const RED_CLEAR: Rgba = rgb(240, 92, 128, 0.0);
 
 #[cfg(test)]
 mod tests {
@@ -580,22 +637,30 @@ mod tests {
     }
 
     #[test]
-    fn the_hd_art_is_switched_only_where_it_is_installed() {
+    fn the_hd_art_is_made_once_then_switched() {
         let mut menu = menu();
         menu.open_page(Page::Display);
         menu.input(Input::Down);
-        menu.input(Input::Accept);
-        assert!(menu.settings.hd_art);
+        assert_eq!(menu.input(Input::Accept), Some(Effect::MakeHdArt));
+        menu.running.hd_making = Some(12);
+        assert_eq!((menu.input(Input::Accept), menu.hd_art().as_str()), (None, "Being made, 12%"));
+        assert!(menu.settings.hd_art && menu.settings.hd_art_wanted);
+        menu.running.hd_making = None;
         menu.running.hd_installed = true;
         menu.input(Input::Accept);
         assert!(!menu.settings.hd_art);
     }
 
     #[test]
-    fn the_language_is_chosen_only_with_the_patch_and_waits_for_a_restart() {
+    fn the_language_is_downloaded_first_and_waits_for_a_restart() {
         let mut menu = menu();
         menu.select(LANGUAGE);
         menu.input(Input::Accept);
+        assert_eq!(menu.page, Page::Language);
+        assert_eq!(menu.input(Input::Accept), Some(Effect::GetEnglish));
+        menu.running.fetching = "Downloading".into();
+        assert_eq!(menu.input(Input::Accept), None, "once is enough");
+        menu.running.fetching.clear();
         assert!(menu.settings.english);
         assert_eq!(menu.language(), "Japanese");
         menu.running.english_installed = true;
@@ -604,6 +669,7 @@ mod tests {
         menu.input(Input::Right);
         assert!(!menu.settings.english);
         assert_eq!(menu.language(), "Japanese, after a restart");
+        menu.input(Input::Back);
         // the row under it asks before it restarts, and comes back to itself
         menu.input(Input::Down);
         menu.input(Input::Accept);

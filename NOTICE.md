@@ -11,10 +11,10 @@ This project builds on the work of others, each under its own license.
   SIL Open Font License 1.1, copyright Adobe, see `engine/vendor/LICENSE-menu-font`. No font of the system is shipped.
 - **ab_glyph** (github.com/alexheretic/ab-glyph), which draws the menu's letters. MIT or Apache 2.0.
 - **Fire Emblem Echoes on PC** (github.com/AzizMtg/fe-echoes-pc), the port this one started from. MIT.
-- **The English translation** (github.com/AzizMtg/prisma-illya-english) is a separate project, and is not part of this one.
+- **The English translation** (github.com/AzizMtg/prisma-illya-english) is a separate project, and is not part of this one. The program downloads it when the player chooses English.
 
-`scripts/make-hd-art.py` runs **Real-ESRGAN** (github.com/xinntao/Real-ESRGAN, BSD 3-Clause) and **Real-CUGAN** (github.com/nihui/realcugan-ncnn-vulkan, MIT),
-which the player downloads. Neither is shipped here, nor is any picture made with them.
+To make the HD story art, the program or `scripts/make-hd-art.py` runs **Real-ESRGAN** (github.com/xinntao/Real-ESRGAN, BSD 3-Clause)
+and **Real-CUGAN** (github.com/nihui/realcugan-ncnn-vulkan, MIT) on the player's PC, downloaded from their own pages. Neither is shipped here, nor is any picture made with them.
 
 This is unofficial fan work, not connected to or approved by the makers and owners of Fate/kaleid liner Prisma Illya.
 It holds no part of the game. Players need their own copy.

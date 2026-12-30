@@ -26,19 +26,14 @@ pub fn verify(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The upscaled drawings of the story, a texture pack in the mods folder which scripts/make-hd-art.py makes from the player's own copy, none when it is not there.
+/// The upscaled drawings of the story, a texture pack which hd.rs makes from the player's own copy, none when it is not there.
 pub fn hd_art(data: &Path) -> Option<std::sync::Arc<zakuro_gpu::pack::Pack>> {
-    zakuro_gpu::pack::Pack::open(&zakuro_core::mods::textures(data, TITLE)).map(std::sync::Arc::new)
-}
-
-/// Whether the English patch is in the mods folder.
-pub fn english_installed(data: &Path) -> bool {
-    zakuro_core::mods::present(data, TITLE)
+    zakuro_gpu::pack::Pack::open(&crate::hd::pack(data)).map(std::sync::Arc::new)
 }
 
 pub struct Boot<'a> {
     pub data: &'a Path,
-    /// With the patch of the mods folder, or the game as it was made.
+    /// With the translation, see english::folder, or the game as it was made.
     pub english: bool,
     pub resolution: u32,
     pub interpolate: bool,
@@ -48,12 +43,12 @@ pub struct Boot<'a> {
 
 pub fn boot(path: &Path, boot: Boot<'_>) -> Result<System> {
     // in Japanese the mods come from a folder that is not there, so the game's own files and code run
-    let mods = if boot.english { boot.data.to_owned() } else { boot.data.join("no-mods") };
+    let mods = if boot.english { crate::english::folder(boot.data) } else { boot.data.join("no-mods") };
     let mut system = loader::load(
         path,
         Config {
             data_dir: Some(boot.data.to_owned()),
-            mod_data_dir: (!boot.english).then(|| mods.clone()),
+            mod_data_dir: (mods != boot.data).then(|| mods.clone()),
             resolution: if boot.hardware { boot.resolution } else { 1 },
             device: boot.device,
             interpolate: boot.hardware && boot.interpolate,

@@ -1,11 +1,18 @@
 //! Fate/kaleid liner Prisma Illya (3DS, Japan) as a PC game, on one screen.
 //! The game's own code runs, compiled for the PC when it starts. Mido and Zakuro stand in for the console.
+// no console window beside the game, output still goes where it is redirected
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod desktop;
 mod draw;
 mod engine;
+mod english;
+mod hd;
 mod layout;
 mod menu;
+mod net;
+mod picture;
 mod settings;
+mod setup;
 
 use std::{
     collections::BTreeSet,
@@ -47,11 +54,19 @@ struct Options {
     switch_hd_art: Vec<u64>,
     /// Testing: a frame to choose the other language at, as the menu would.
     switch_language: Option<u64>,
+    /// Shows the setup though the game was set up before.
+    setup: bool,
+    /// Testing: saves a picture of the setup.
+    setup_picture: Option<PathBuf>,
+    /// Gets the translation, or a newer one, and ends.
+    get_english: bool,
+    /// Makes the HD story art and ends.
+    make_hd_art: bool,
     /// Testing: a resolution to change to at a frame, as the menu would, as `13200:2`.
     rescale_at: Option<(u64, u32)>,
 }
 
-const USAGE: &str = "prisma-illya [--game FILE] [--data DIR] [--language english|japanese] [--resolution 1-8] [--fullscreen] [--interpolation auto|on|off] [--no-interpolation] [--panel auto|always|hidden] [--panel-corner bottom-right|bottom-left|top-left|top-right]\nEsc in the game opens the options.";
+const USAGE: &str = "prisma-illya [--game FILE] [--data DIR] [--setup] [--get-english] [--make-hd-art] [--language english|japanese] [--resolution 1-8] [--fullscreen] [--interpolation auto|on|off] [--no-interpolation] [--panel auto|always|hidden] [--panel-corner bottom-right|bottom-left|top-left|top-right]\nEsc in the game opens the options.";
 
 /// Where the saves, settings and caches go by default.
 fn default_data() -> PathBuf {
@@ -86,6 +101,10 @@ impl Options {
             rescale_at: None,
             switch_hd_art: Vec::new(),
             switch_language: None,
+            setup: false,
+            setup_picture: None,
+            get_english: false,
+            make_hd_art: false,
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -127,6 +146,10 @@ impl Options {
                 }
                 "--switch-hd-art" => options.switch_hd_art = value()?.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?,
                 "--switch-language" => options.switch_language = Some(value()?.parse()?),
+                "--setup" => options.setup = true,
+                "--setup-picture" => options.setup_picture = Some(PathBuf::from(value()?)),
+                "--make-hd-art" => options.make_hd_art = true,
+                "--get-english" => options.get_english = true,
                 "--menu" => {
                     let spec = value()?;
                     let (page, row) = spec.split_once(':').unwrap_or((&spec, "0"));
@@ -212,28 +235,60 @@ fn save_ppm(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<()> {
 fn run() -> Result<()> {
     let mut options = Options::parse()?;
     std::fs::create_dir_all(&options.data)?;
-    let game = match options.game.clone().or_else(|| remembered(&options.data)) {
-        Some(game) => game,
+    let game = options.game.clone().or_else(|| remembered(&options.data));
+    if let Some(path) = &options.setup_picture {
+        let mut canvas = draw::Canvas::with_fonts(Some(&options.data));
+        setup::Setup::new(&options.data, game, true).paint(&mut canvas, (1280, 720));
+        return save_ppm(path, &canvas.pixels, 1280, 720);
+    }
+    if options.get_english {
+        let game = game.ok_or("--get-english needs --game")?;
+        engine::verify(&game)?;
+        english::get(&options.data, &game, |step| println!("{step}"))?;
+        english::take_up(&options.data);
+        println!("english {}", english::version(&options.data).unwrap_or_default());
+        return Ok(());
+    }
+    if options.make_hd_art {
+        let game = game.ok_or("--make-hd-art needs --game")?;
+        engine::verify(&game)?;
+        let making = hd::Making::start(&options.data, &game);
+        let mut last = hd::State::Done;
+        loop {
+            match making.state() {
+                hd::State::Done => return Ok(()),
+                hd::State::Failed(why) => return Err(why.into()),
+                state if state != last => {
+                    println!("{state:?}");
+                    last = state;
+                }
+                _ => std::thread::sleep(std::time::Duration::from_millis(200)),
+            }
+        }
+    }
+    // the first time, or when the game file is not where it was
+    let first = game.is_none() || !settings::Settings::path(&options.data).exists();
+    let game = match game {
         None if options.headless => return Err("--headless needs --game".into()),
-        None => match pick_game()? {
-            Some(game) => game,
-            None => return Ok(()),
-        },
+        game if !options.headless && (options.setup || first) => {
+            let mut settings = settings::Settings::load(&options.data);
+            let Some((game, english, hd_art)) = setup::run(&options.data, game, options.english.unwrap_or(settings.english))? else { return Ok(()) };
+            settings.english = english;
+            settings.hd_art = hd_art;
+            settings.hd_art_wanted = hd_art && engine::hd_art(&options.data).is_none();
+            settings.save(&options.data);
+            game
+        }
+        game => game.expect("there is one, or the setup asked"),
     };
     engine::verify(&game)?;
+    // before the game opens any of its files
+    english::take_up(&options.data);
     if !options.headless {
         remember(&options.data, &game);
     }
     options.game = Some(game);
     mido::presenter::run_with_software(|renderer, startup| play(&options, renderer, startup))
-}
-
-/// Asks for the game file, when none was given or remembered.
-fn pick_game() -> Result<Option<PathBuf>> {
-    let sdl = sdl3::init()?;
-    let _video = sdl.video()?;
-    let mut events = sdl.event_pump()?;
-    mido::profile::pick_file(None, "All files", &mut events, "Fate/kaleid liner Prisma Illya (decrypted .3ds or .cci)", "3ds;cci")
 }
 
 /// The options as the command line changes them, for this run only.
@@ -273,7 +328,7 @@ fn start(
     state: Option<&[u8]>,
 ) -> Result<(zakuro_core::System, menu::Running)> {
     let game = options.game.as_deref().expect("chosen before");
-    let english_installed = engine::english_installed(&options.data);
+    let english_installed = english::installed(&options.data);
     let english = settings.english && english_installed;
     let mut system = engine::boot(
         game,
@@ -314,8 +369,11 @@ fn start(
         in_between: system.gpu.interpolates(),
         vsync: true,
         hd_installed,
+        hd_making: None,
         english_installed,
         english,
+        fetching: String::new(),
+        english_version: english::version(&options.data).unwrap_or_default(),
     };
     Ok((system, running))
 }
@@ -453,6 +511,14 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
     // what the game runs with now, which the menu's choices are compared with
     let mut applied = chosen;
 
+    // a newer translation comes in the background, for the next start, where one was downloaded before
+    let get_english = || options.game.as_deref().map(|game| english::Fetch::start(&options.data, game));
+    let wanted = applied.english && applied.english_updates && !options.headless;
+    let mut fetch = (wanted && english::version(&options.data).is_some()).then(get_english).flatten();
+    let mut asked = false;
+    let make_hd_art = || options.game.as_deref().map(|game| hd::Making::start(&options.data, game));
+    let mut making = (applied.hd_art_wanted && !menu.running.hd_installed && !options.headless).then(make_hd_art).flatten();
+
     let creator = desktop.as_ref().map(|d| d.canvas.texture_creator());
     let mut pictures = desktop::Pictures::default();
     let mut panel = layout::Panel::new(applied.card_shown_mode(), applied.card_corner);
@@ -461,6 +527,8 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
     let mut overlay = draw::Canvas::with_fonts(Some(&options.data));
     let mut note = draw::Canvas::with_fonts(Some(&options.data));
     let mut note_at: Option<(f32, f32)> = None;
+    // what the note says, and since when, in seconds of play
+    let mut note_text = ("Esc: options      Tab: cards on or off in fights".to_owned(), 0f32);
     // the screens' pictures of the frame before, which the GPU has finished by now
     let mut screens_before: [Option<zakuro_gpu::ScreenRef>; 2] = [None; 2];
     let mut screens_shown: [Option<zakuro_gpu::ScreenRef>; 2] = [None; 2];
@@ -567,16 +635,72 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
             }
             keep.save(&options.data);
         }
+        match making.as_ref().map(hd::Making::state) {
+            Some(hd::State::Working(percent)) if menu.running.hd_making != Some(percent) => {
+                menu.running.hd_making = Some(percent);
+                menu.touch();
+            }
+            Some(hd::State::Working(_)) | None => {}
+            Some(ended) => {
+                making = None;
+                menu.running.hd_making = None;
+                menu.settings.hd_art_wanted = false;
+                let pack = engine::hd_art(&options.data);
+                menu.running.hd_installed = pack.is_some();
+                note_text = match ended {
+                    hd::State::Failed(why) => {
+                        log::warn!("{why}");
+                        menu.notice = why;
+                        ("The HD story art could not be made. Esc: options, Display".to_owned(), played as f32 / 60.)
+                    }
+                    _ => ("The HD story art is ready".to_owned(), played as f32 / 60.),
+                };
+                note_at = None;
+                if menu.settings.hd_art {
+                    system.gpu.set_texture_pack(pack);
+                }
+                menu.touch();
+            }
+        }
+        match fetch.as_ref().map(english::Fetch::state) {
+            Some(english::State::Working(step)) if menu.running.fetching != step && asked => {
+                menu.running.fetching = step.into();
+                menu.touch();
+            }
+            Some(english::State::Working(_)) | None => {}
+            Some(ended) => {
+                fetch = None;
+                menu.running.fetching.clear();
+                menu.running.english_installed = english::installed(&options.data);
+                menu.running.english_version = english::version(&options.data).unwrap_or_default();
+                match ended {
+                    english::State::Failed(why) if asked => menu.notice = why,
+                    english::State::Failed(why) => log::warn!("{why}"),
+                    _ => {}
+                }
+                asked = false;
+                menu.touch();
+            }
+        }
         for effect in effects {
             match effect {
+                menu::Effect::MakeHdArt => making = making.take().or_else(make_hd_art),
+                menu::Effect::GetEnglish => {
+                    asked = true;
+                    fetch = fetch.take().or_else(get_english);
+                }
                 menu::Effect::Resume => menu.toggle(),
                 menu::Effect::Quit => return Ok(()),
                 menu::Effect::Restart => {
                     drop(system);
+                    // not while files are being written
+                    if fetch.is_none() {
+                        english::take_up(&options.data);
+                    }
                     let (fresh, running) = start(options, &applied, device.clone(), hardware, None)?;
                     menu.toggle();
                     system = fresh;
-                    menu.running = running;
+                    menu.running = menu::Running { hd_making: menu.running.hd_making, ..running };
                     screens_before = [None; 2];
                     adaptive.reset(system.frames);
                 }
@@ -590,7 +714,7 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
             let same = settings::Settings { english: menu.running.english, ..applied.clone() };
             let (fresh, running) = start(options, &same, device.clone(), hardware, Some(&state))?;
             system = fresh;
-            menu.running = running;
+            menu.running = menu::Running { hd_making: menu.running.hd_making, ..running };
             screens_before = [None; 2];
             adaptive.reset(system.frames);
             if let Some(host) = desktop.as_mut() {
@@ -708,10 +832,14 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
                 None => dump_size,
             };
             // for the first seconds of play, a note of how to reach the options, which a card coming up takes the place of
-            let shown = played as f32 / 60.;
+            if note_at.is_none() && !panel.leaves_room() {
+                // it waits for a scene with room for it
+                note_text.1 = played as f32 / 60.;
+            }
+            let shown = played as f32 / 60. - note_text.1;
             let noting = desktop.is_some() && shown < 7. && panel.leaves_room();
             if noting && note_at.is_none() {
-                note_at = Some(menu::toast(&mut note, "Esc: options      Tab: cards on or off in fights", size.1));
+                note_at = Some(menu::toast(&mut note, &note_text.0, size.1));
             }
             let (nx, ny) = note_at.unwrap_or_default();
             let card = card_layer(&panel);
@@ -720,7 +848,7 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
                 size: (note.width, note.height),
                 at: (view.x + nx * view.w / size.0 as f32, view.y + ny * view.h / size.1 as f32),
                 opacity: (7. - shown).clamp(0., 1.) * (shown * 4.).min(1.),
-                revision: NOTE_REVISION,
+                revision: NOTE_REVISION | (note_text.1 * 60.) as u64,
             };
             // the menu shows over a picture saved for testing, see Options::menu
             let menu_layer = menu.open.then(|| {
