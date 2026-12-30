@@ -4,11 +4,13 @@ Fate/kaleid liner Prisma Illya (3DS, Japan) as a PC game on one screen. It needs
 
 **Early version.** The title, menus, story, map, deck editor and fights run at full speed on one screen. Not checked yet: a full playthrough, saving, the gallery, multiplayer and the ending video.
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 ![The map beside Illya, on one screen](docs/screenshots/map.png)
 
 ## Playing
 
-1. Download `prisma-illya-windows.zip` from the [Releases](https://github.com/AzizMtg/prisma-illya-pc/releases) page and unpack it anywhere.
+1. Download the newest `prisma-illya-...-windows-x64.zip` from the [Releases](https://github.com/AzizMtg/prisma-illya-pc/releases) page and unpack it into a folder of its own.
 2. Start `prisma-illya.exe`.
 3. Choose your game file, English or Japanese, and whether you want the HD story art. Then play.
 
@@ -16,6 +18,11 @@ That is all: the game downloads and sets up what you chose by itself. Next time 
 
 Windows may warn about a program it does not know: choose More info, then Run anyway. It needs 64-bit Windows 10 or 11 and a graphics card with Vulkan.
 Options and saves are in `%APPDATA%\prisma-illya-pc`, or the folder given with `--data`. `--setup` shows the first screen again, to choose another game file.
+
+### With RecompLauncher
+
+The download works with [RecompLauncher](https://recomplauncher.com). It asks for your game file, and shows the language, HD story art, resolution and other options on the game's page. Play then starts the game straight away. If you chose English, the first start downloads the translation before that.
+Everything the game writes stays in the folder the launcher gives it. The launcher updates the game, so the game does not look for a newer translation itself: each version comes with the one that fits it.
 
 ## One screen
 
@@ -66,7 +73,7 @@ Without internet on that PC: make the patch elsewhere with that project's patche
 
 ## Building
 
-Rust and MinGW-w64, then `scripts/build-windows.sh`. `scripts/package.py` puts the download together, with the licenses of everything in it. The engine's changes for this game are in `engine/`: a start-up flag the game waits for, and the top screen read without waiting for the GPU.
+Rust and MinGW-w64, then `scripts/build-windows.sh`. `scripts/package.py` puts the download together, with the licenses of everything in it. The engine's changes for this game are in `engine/`: a start-up flag the game waits for, the top screen read without waiting for the GPU, and logs and caches kept in a launcher's folder.
 
 ## Legal
 

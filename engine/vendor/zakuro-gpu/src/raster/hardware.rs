@@ -966,6 +966,10 @@ pub(crate) fn pipeline_cache(title: u64) -> Option<std::path::PathBuf> {
         return None;
     }
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(std::path::PathBuf::from);
+    // a launcher keeps everything a game writes in the folder it gives
+    if let Some(data) = var("RECOMPLAUNCHER_DATA") {
+        return Some(data.join("cache").join("pipelines").join(format!("{title:016X}.bin")));
+    }
     let dir = if cfg!(windows) {
         var("LOCALAPPDATA")
     } else if cfg!(target_os = "macos") {

@@ -1,0 +1,298 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Fate/kaleid liner Prisma Illya",
+  "repo": "AzizMtg/prisma-illya-pc",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your decrypted copy of Fate/kaleid liner Prisma Illya (Japan, .3ds or .cci)",
+      "help": "The Japanese release, product code CTR-P-AYLJ, the only one there is. The game can still be played in English.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "3ds",
+            "cci"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "00040000000FA700"
+        ]
+      }
+    }
+  ],
+  "start": {
+    "program": [
+      "prisma-illya.exe"
+    ],
+    "args": [
+      "--game",
+      "{input:game}",
+      "--data",
+      "{data}"
+    ],
+    "opens": "game"
+  },
+  "looks": {
+    "graphics": "vulkan"
+  },
+  "system": {
+    "minimum": {
+      "os": "Windows 10 or 11, 64-bit",
+      "gpu": "A graphics card with Vulkan"
+    }
+  },
+  "saves": [
+    "{data}/user"
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{data}/user"
+      }
+    ],
+    "settings": [
+      {
+        "path": "{data}"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}/logs"
+      }
+    ]
+  },
+  "settings": [
+    {
+      "id": "language",
+      "label": "Language",
+      "help": "English is a fan translation. The first time, Play downloads it from its GitHub page, less than 1 MB, and puts it in. Both languages use the same saves.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "English",
+          "args": [
+            "--language",
+            "english"
+          ]
+        },
+        {
+          "label": "Japanese",
+          "args": [
+            "--language",
+            "japanese"
+          ]
+        },
+        {
+          "label": "As in the game's options",
+          "args": []
+        }
+      ],
+      "group": "Game"
+    },
+    {
+      "id": "hd-art",
+      "label": "HD story art",
+      "help": "Sharper characters and backgrounds in the story, made by AI on your PC from your own copy. On downloads 91 MB of tools the first time and takes some minutes while you play. It shows by itself when it is ready.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "As in the game's options",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "--hd-art",
+            "on"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--hd-art",
+            "off"
+          ]
+        }
+      ],
+      "group": "Display"
+    },
+    {
+      "id": "resolution",
+      "label": "Internal resolution",
+      "help": "How sharp the 3D is. 8x suits a 4K screen, and needs a faster graphics card.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "As in the game's options",
+          "args": []
+        },
+        {
+          "label": "1x",
+          "args": [
+            "--resolution",
+            "1"
+          ]
+        },
+        {
+          "label": "2x",
+          "args": [
+            "--resolution",
+            "2"
+          ]
+        },
+        {
+          "label": "3x",
+          "args": [
+            "--resolution",
+            "3"
+          ]
+        },
+        {
+          "label": "4x",
+          "args": [
+            "--resolution",
+            "4"
+          ]
+        },
+        {
+          "label": "5x",
+          "args": [
+            "--resolution",
+            "5"
+          ]
+        },
+        {
+          "label": "6x",
+          "args": [
+            "--resolution",
+            "6"
+          ]
+        },
+        {
+          "label": "7x",
+          "args": [
+            "--resolution",
+            "7"
+          ]
+        },
+        {
+          "label": "8x",
+          "args": [
+            "--resolution",
+            "8"
+          ]
+        }
+      ],
+      "group": "Display"
+    },
+    {
+      "id": "screen",
+      "label": "Window mode",
+      "help": "F11 changes it while you play.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "As in the game's options",
+          "args": []
+        },
+        {
+          "label": "Fullscreen",
+          "args": [
+            "--fullscreen"
+          ]
+        }
+      ],
+      "group": "Display"
+    },
+    {
+      "id": "panel",
+      "label": "Cards in fights",
+      "help": "What the 3DS bottom screen shows in a fight comes into a corner. Auto takes the cards away while someone talks and when the deck is empty.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "As in the game's options",
+          "args": []
+        },
+        {
+          "label": "Auto",
+          "args": [
+            "--panel",
+            "auto"
+          ]
+        },
+        {
+          "label": "Always",
+          "args": [
+            "--panel",
+            "always"
+          ]
+        },
+        {
+          "label": "Hidden",
+          "args": [
+            "--panel",
+            "hidden"
+          ]
+        }
+      ],
+      "group": "Display"
+    },
+    {
+      "id": "interpolation",
+      "label": "Frame interpolation",
+      "help": "Draws a picture between the game's own in its 30 FPS scenes. Auto does while the PC keeps the game at full speed.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "As in the game's options",
+          "args": []
+        },
+        {
+          "label": "Auto",
+          "args": [
+            "--interpolation",
+            "auto"
+          ]
+        },
+        {
+          "label": "On",
+          "args": [
+            "--interpolation",
+            "on"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--interpolation",
+            "off"
+          ]
+        }
+      ],
+      "group": "Display"
+    }
+  ],
+  "actions": [
+    {
+      "id": "saves",
+      "label": "Open Saves Folder",
+      "open": "saves"
+    },
+    {
+      "id": "settings",
+      "label": "Open Configuration Folder",
+      "open": "settings"
+    },
+    {
+      "id": "logs",
+      "label": "Open Logs Folder",
+      "open": "logs"
+    }
+  ]
+}

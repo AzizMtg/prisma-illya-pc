@@ -90,6 +90,10 @@ fn archive(dir: &Path, game: &str, log: &Path) -> PathBuf {
         ))
 }
 fn root(game: &str) -> Option<PathBuf> {
+    // a launcher keeps everything a game writes in the folder it gives
+    if let Some(data) = crate::profile::launcher() {
+        return Some(data.join("logs"));
+    }
     Some(
         crate::profile::data_root()?
             .join("Mido")

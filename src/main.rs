@@ -24,11 +24,17 @@ use zakuro_core::{services::hid::PadState as Pad, FrameOutcome};
 
 pub type Result<T> = mido::Result<T>;
 
+/// Whether RecompLauncher started the program. It sets the game up and updates it, so nothing here does then.
+pub fn launcher() -> bool {
+    std::env::var_os("RECOMPLAUNCHER").is_some_and(|v| v == "1")
+}
+
 struct Options {
     game: Option<PathBuf>,
     data: PathBuf,
     /// What the command line sets over the options the player chose in the menu.
     english: Option<bool>,
+    hd_art: Option<bool>,
     resolution: Option<u32>,
     fullscreen: bool,
     smoothing: Option<settings::Switch>,
@@ -66,10 +72,13 @@ struct Options {
     rescale_at: Option<(u64, u32)>,
 }
 
-const USAGE: &str = "prisma-illya [--game FILE] [--data DIR] [--setup] [--get-english] [--make-hd-art] [--language english|japanese] [--resolution 1-8] [--fullscreen] [--interpolation auto|on|off] [--no-interpolation] [--panel auto|always|hidden] [--panel-corner bottom-right|bottom-left|top-left|top-right]\nEsc in the game opens the options.";
+const USAGE: &str = "prisma-illya [--game FILE] [--data DIR] [--setup] [--get-english] [--make-hd-art] [--language english|japanese] [--hd-art on|off] [--resolution 1-8] [--fullscreen] [--interpolation auto|on|off] [--no-interpolation] [--panel auto|always|hidden] [--panel-corner bottom-right|bottom-left|top-left|top-right]\nEsc in the game opens the options.";
 
 /// Where the saves, settings and caches go by default.
 fn default_data() -> PathBuf {
+    if let Some(data) = mido::profile::launcher() {
+        return data;
+    }
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
@@ -84,6 +93,7 @@ impl Options {
             game: None,
             data: default_data(),
             english: None,
+            hd_art: None,
             resolution: None,
             fullscreen: false,
             smoothing: None,
@@ -117,6 +127,13 @@ impl Options {
                 "--game" => options.game = Some(PathBuf::from(value()?)),
                 "--data" => options.data = PathBuf::from(value()?),
                 "--language" => options.english = Some(settings::parse_language(&value()?).ok_or("--language takes english or japanese")?),
+                "--hd-art" => {
+                    options.hd_art = Some(match value()?.as_str() {
+                        "on" => true,
+                        "off" => false,
+                        _ => return Err("--hd-art takes on or off".into()),
+                    })
+                }
                 "--resolution" => {
                     options.resolution = Some(value()?.parse().ok().filter(|r| (1..=8).contains(r)).ok_or("--resolution takes 1 to 8")?)
                 }
@@ -169,6 +186,10 @@ impl Options {
                 other if !other.starts_with("--") && options.game.is_none() => options.game = Some(PathBuf::from(other)),
                 other => return Err(format!("unknown option {other}\n{USAGE}").into()),
             }
+        }
+        // its mode for a TV
+        if launcher() && std::env::var_os("RECOMPLAUNCHER_MODE").is_some_and(|m| m == "bigpicture") {
+            options.fullscreen = true;
         }
         if options.headless && options.frames.is_none() {
             return Err("--headless needs --frames".into());
@@ -270,9 +291,32 @@ fn run() -> Result<()> {
     let first = game.is_none() || !settings::Settings::path(&options.data).exists();
     let game = match game {
         None if options.headless => return Err("--headless needs --game".into()),
+        // a launcher asked for all of it, only the translation may still have to come
+        Some(game) if !options.headless && !options.setup && launcher() => {
+            if let Err(e) = engine::verify(&game) {
+                mido::profile::wrong_input("game", &e);
+                return Err(e);
+            }
+            let mut settings = settings::Settings::load(&options.data);
+            if options.english.unwrap_or(settings.english) && !english::installed(&options.data) {
+                let Some((game, english, hd_art)) = setup::run(&options.data, Some(game), true, true)? else { return Ok(()) };
+                if hd_art && engine::hd_art(&options.data).is_none() {
+                    options.hd_art = Some(true);
+                }
+                // Japanese for now, when it could not be downloaded
+                if !english {
+                    options.english = None;
+                    settings.english = false;
+                    settings.save(&options.data);
+                }
+                game
+            } else {
+                game
+            }
+        }
         game if !options.headless && (options.setup || first) => {
             let mut settings = settings::Settings::load(&options.data);
-            let Some((game, english, hd_art)) = setup::run(&options.data, game, options.english.unwrap_or(settings.english))? else { return Ok(()) };
+            let Some((game, english, hd_art)) = setup::run(&options.data, game, options.english.unwrap_or(settings.english), false)? else { return Ok(()) };
             settings.english = english;
             settings.hd_art = hd_art;
             settings.hd_art_wanted = hd_art && engine::hd_art(&options.data).is_none();
@@ -295,6 +339,10 @@ fn run() -> Result<()> {
 fn with_options(mut settings: settings::Settings, options: &Options) -> settings::Settings {
     if let Some(english) = options.english {
         settings.english = english;
+    }
+    if let Some(on) = options.hd_art {
+        settings.hd_art = on;
+        settings.hd_art_wanted = on;
     }
     if let Some(resolution) = options.resolution {
         settings.resolution = resolution;
@@ -374,6 +422,7 @@ fn start(
         english,
         fetching: String::new(),
         english_version: english::version(&options.data).unwrap_or_default(),
+        launcher: launcher(),
     };
     Ok((system, running))
 }
@@ -513,8 +562,10 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
 
     // a newer translation comes in the background, for the next start, where one was downloaded before
     let get_english = || options.game.as_deref().map(|game| english::Fetch::start(&options.data, game));
-    let wanted = applied.english && applied.english_updates && !options.headless;
-    let mut fetch = (wanted && english::version(&options.data).is_some()).then(get_english).flatten();
+    // under a launcher only the version that goes with this program, when that is another
+    let newer = |now: String| if launcher() { now != english::MATCHING } else { applied.english_updates };
+    let wanted = applied.english && !options.headless && english::version(&options.data).is_some_and(newer);
+    let mut fetch = wanted.then(get_english).flatten();
     let mut asked = false;
     let make_hd_art = || options.game.as_deref().map(|game| hd::Making::start(&options.data, game));
     let mut making = (applied.hd_art_wanted && !menu.running.hd_installed && !options.headless).then(make_hd_art).flatten();
@@ -632,6 +683,10 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
             }
             if options.english.is_some() && keep.english == given.english {
                 keep.english = saved.english;
+            }
+            if options.hd_art.is_some() && keep.hd_art == given.hd_art {
+                keep.hd_art = saved.hd_art;
+                keep.hd_art_wanted = saved.hd_art_wanted;
             }
             keep.save(&options.data);
         }

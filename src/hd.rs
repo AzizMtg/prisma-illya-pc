@@ -118,7 +118,7 @@ fn make(data: &Path, game: &Path, shared: &Shared) -> Result<()> {
     if !cfg!(windows) {
         return Err("The HD art can only be made by itself on Windows. The README says how to make it by hand.".into());
     }
-    let work = data.join("hd-work");
+    let work = data.join("cache").join("hd-work");
     fs::create_dir_all(&work)?;
     let jobs = jobs(&Title::load(game)?, &work)?;
     let esrgan = tool(&ESRGAN, &work.join("esrgan"), shared, (0, 7))?;

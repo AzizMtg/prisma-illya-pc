@@ -168,7 +168,8 @@ fn shortened(canvas: &Canvas, name: &str, size: f32, width: f32) -> String {
 }
 
 /// Shows the setup until the player plays, with the game file, whether it is in English and whether with the HD art, or closes it.
-pub fn run(data: &Path, game: Option<PathBuf>, english: bool) -> Result<Option<(PathBuf, bool, bool)>> {
+/// With `play` it plays at once, so it shows only how the translation is downloaded, and stays when that fails.
+pub fn run(data: &Path, game: Option<PathBuf>, english: bool, play: bool) -> Result<Option<(PathBuf, bool, bool)>> {
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
     let controllers = sdl.gamepad().ok();
@@ -182,8 +183,9 @@ pub fn run(data: &Path, game: Option<PathBuf>, english: bool) -> Result<Option<(
     let mut events = sdl.event_pump()?;
     let mut canvas = Canvas::with_fonts(Some(data));
     let mut setup = Setup::new(data, game, english);
+    let mut play = play && setup.game.is_some();
     loop {
-        let mut act = None;
+        let mut act = std::mem::take(&mut play).then_some(Act::Play);
         let first = events.wait_event_timeout(std::time::Duration::from_millis(40));
         for event in first.into_iter().chain(events.poll_iter()).collect::<Vec<_>>() {
             let busy = setup.fetch.is_some();

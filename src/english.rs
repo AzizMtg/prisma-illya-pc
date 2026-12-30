@@ -14,6 +14,10 @@ use zakuro_fs::Title;
 const RELEASES: &str = "https://api.github.com/repos/AzizMtg/prisma-illya-english/releases?per_page=10";
 /// Where a release's files must come from, whatever the list says.
 const DOWNLOADS: &str = "https://github.com/AzizMtg/prisma-illya-english/releases/download/";
+/// The version that goes with this one of the program, which it gets under a launcher: those update a program themselves, and want it to look for nothing newer.
+/// Raise it with each release here that follows one of the translation.
+pub const MATCHING: &str = "v0.9-beta";
+
 /// No download, and no file made from one, is near this large.
 const MOST: usize = 64 << 20;
 
@@ -109,8 +113,11 @@ impl Fetch {
 
 pub fn get(data: &Path, game: &Path, step: impl Fn(&'static str)) -> Result<()> {
     step("Looking for the English translation...");
-    let list = download(RELEASES)?;
-    let (tag, url) = newest(&serde_json::from_slice(&list)?).ok_or("No English translation was found on its page.")?;
+    let (tag, url) = if crate::launcher() {
+        (MATCHING.to_owned(), format!("{DOWNLOADS}{MATCHING}/prisma-illya-english-patcher.html"))
+    } else {
+        newest(&serde_json::from_slice(&download(RELEASES)?)?).ok_or("No English translation was found on its page.")?
+    };
     if version(data).as_deref() == Some(tag.as_str()) {
         return Ok(());
     }

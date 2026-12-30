@@ -95,6 +95,8 @@ pub struct Running {
     /// What the download of the translation does now, while there is one, and the version downloaded.
     pub fetching: String,
     pub english_version: String,
+    /// Whether a launcher keeps the game up to date, and nothing here does.
+    pub launcher: bool,
 }
 
 pub struct Menu {
@@ -230,7 +232,7 @@ impl Menu {
                 rows.push(("Reset to the defaults".into(), String::new()));
                 rows
             }
-            Page::Language => vec![("Language".into(), self.language()), ("Update by itself".into(), on(s.english_updates))],
+            Page::Language => vec![("Language".into(), self.language()), ("Update by itself".into(), if self.running.launcher { "By the launcher".into() } else { on(s.english_updates) })],
             Page::Restart => vec![("No, keep playing".into(), String::new()), ("Yes, restart".into(), String::new())],
         }
     }
@@ -266,6 +268,7 @@ impl Menu {
             (Page::Language, 0) if !r.english_installed => "Enter downloads the English fan translation from its GitHub page, less than 1 MB.".into(),
             (Page::Language, 0) if s.english != r.english => "It changes when the game starts again. Save in the game first, then choose Restart the game.".into(),
             (Page::Language, 0) => "English with the fan translation, or the original Japanese. Both use the same saves.".into(),
+            (Page::Language, _) if r.launcher => "A newer English translation comes with the game's own updates, which your launcher installs.".into(),
             (Page::Language, _) => {
                 let now = if r.english_version.is_empty() { String::new() } else { format!(" Now {}.", r.english_version) };
                 format!("Looks for a newer English translation when the game starts, for the next time you play.{now}")
@@ -390,7 +393,7 @@ impl Menu {
         let cycle = |at: usize, len: usize| ((at as i32 + step).rem_euclid(len as i32)) as usize;
         match (self.page, self.row) {
             (Page::Language, 0) if self.running.english_installed => s.english = !s.english,
-            (Page::Language, 1) => s.english_updates = !s.english_updates,
+            (Page::Language, 1) if !self.running.launcher => s.english_updates = !s.english_updates,
             (Page::Display, 0) => s.resolution = (s.resolution as i32 + step).clamp(1, 8) as u32,
             (Page::Display, 1) if self.running.hd_installed => s.hd_art = !s.hd_art,
             (Page::Display, 2) => s.fullscreen = !s.fullscreen,
@@ -538,6 +541,7 @@ impl Menu {
     fn steps(&self) -> bool {
         match (self.page, self.row) {
             (Page::Display, 1) => self.running.hd_making.is_none(),
+            (Page::Language, 1) => !self.running.launcher,
             (page, _) => matches!(page, Page::Display | Page::Card | Page::Language),
         }
     }
