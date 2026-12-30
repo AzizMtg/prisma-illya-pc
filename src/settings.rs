@@ -196,8 +196,19 @@ fn default_controls(action: Action) -> Vec<Control> {
     }
 }
 
+/// A language by its name in the file and on the command line, whether it is English.
+pub fn parse_language(text: &str) -> Option<bool> {
+    match text {
+        "english" => Some(true),
+        "japanese" => Some(false),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    /// Whether the game runs in English, where the patch is installed, or in Japanese as it was made, see engine::english_installed.
+    pub english: bool,
     pub resolution: u32,
     pub fullscreen: bool,
     pub smoothing: Switch,
@@ -221,6 +232,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
+            english: true,
             resolution: 3,
             fullscreen: false,
             smoothing: Switch::Auto,
@@ -265,6 +277,7 @@ impl Settings {
             _ => None,
         };
         match name {
+            "language" => self.english = parse_language(value).unwrap_or(self.english),
             "resolution" => self.resolution = value.parse().ok().filter(|r| (1..=8).contains(r)).unwrap_or(self.resolution),
             "fullscreen" => self.fullscreen = on(value).unwrap_or(self.fullscreen),
             "interpolation" => self.smoothing = Switch::parse(value).unwrap_or(self.smoothing),
@@ -293,6 +306,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let on = |b: bool| if b { "on" } else { "off" };
         let mut text = String::from("# Fate/kaleid liner Prisma Illya for PC, the options as the menu left them. Esc opens the menu in the game.\n");
+        text += &format!("language = {}\n", if self.english { "english" } else { "japanese" });
         text += &format!("resolution = {}\n", self.resolution);
         text += &format!("fullscreen = {}\n", on(self.fullscreen));
         text += &format!("interpolation = {}\n", self.smoothing.name());
@@ -361,7 +375,7 @@ mod tests {
 
     #[test]
     fn settings_come_back_as_they_were_saved() {
-        let mut settings = Settings { resolution: 5, smoothing: Switch::Off, vsync: Switch::Off, card: false, hd_art: false, volume: 40, ..Default::default() };
+        let mut settings = Settings { english: false, resolution: 5, smoothing: Switch::Off, vsync: Switch::Off, card: false, hd_art: false, volume: 40, ..Default::default() };
         settings.card_corner = Corner::TopLeft;
         settings.card_size = 0.52;
         settings.bind_key(0, Key::H);

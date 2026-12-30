@@ -31,8 +31,15 @@ pub fn hd_art(data: &Path) -> Option<std::sync::Arc<zakuro_gpu::pack::Pack>> {
     zakuro_gpu::pack::Pack::open(&zakuro_core::mods::textures(data, TITLE)).map(std::sync::Arc::new)
 }
 
+/// Whether the English patch is in the mods folder.
+pub fn english_installed(data: &Path) -> bool {
+    zakuro_core::mods::present(data, TITLE)
+}
+
 pub struct Boot<'a> {
     pub data: &'a Path,
+    /// With the patch of the mods folder, or the game as it was made.
+    pub english: bool,
     pub resolution: u32,
     pub interpolate: bool,
     pub device: Option<std::sync::Arc<zakuro_gpu::SharedDevice>>,
@@ -40,10 +47,13 @@ pub struct Boot<'a> {
 }
 
 pub fn boot(path: &Path, boot: Boot<'_>) -> Result<System> {
+    // in Japanese the mods come from a folder that is not there, so the game's own files and code run
+    let mods = if boot.english { boot.data.to_owned() } else { boot.data.join("no-mods") };
     let mut system = loader::load(
         path,
         Config {
             data_dir: Some(boot.data.to_owned()),
+            mod_data_dir: (!boot.english).then(|| mods.clone()),
             resolution: if boot.hardware { boot.resolution } else { 1 },
             device: boot.device,
             interpolate: boot.hardware && boot.interpolate,
@@ -56,7 +66,7 @@ pub fn boot(path: &Path, boot: Boot<'_>) -> Result<System> {
     )?;
     let title = system.title.as_ref().ok_or("the loader returned no title")?;
     // the code as it runs, with the patch of the mods folder, which the loader put in memory too
-    let (code, _) = zakuro_core::mods::code(title, Some(boot.data))?;
+    let (code, _) = zakuro_core::mods::code(title, Some(&mods))?;
     let started = Instant::now();
     let image = zakuro_aot::compile_title(TITLE, &title.exheader, &code, &[], &[], zakuro_aot::CompileOptions::default(), |_, _| {});
     let compiled = started.elapsed();

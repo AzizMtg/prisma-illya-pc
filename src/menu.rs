@@ -63,7 +63,7 @@ impl Page {
             Page::Card => Some((Page::Main, 2)),
             Page::Keys => Some((Page::Main, 3)),
             Page::Controls => Some((Page::Main, 4)),
-            Page::Restart => Some((Page::Main, 5)),
+            Page::Restart => Some((Page::Main, 6)),
         }
     }
 }
@@ -80,6 +80,9 @@ pub struct Running {
     pub vsync: bool,
     /// Whether the upscaled drawings are in the data folder.
     pub hd_installed: bool,
+    /// Whether the English patch is in the data folder, and whether the game runs with it.
+    pub english_installed: bool,
+    pub english: bool,
 }
 
 pub struct Menu {
@@ -99,6 +102,9 @@ pub struct Menu {
     pub revision: u64,
     drawn: u64,
 }
+
+/// The language's row on the first page.
+const LANGUAGE: usize = 5;
 
 /// How many rows a page shows at once.
 const VISIBLE: usize = 10;
@@ -159,9 +165,10 @@ impl Menu {
         let s = &self.settings;
         let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
         match self.page {
-            Page::Main => ["Resume", "Display", "Cards in fights", "Keyboard controls", "Controller controls", "Restart the game", "Quit to desktop"]
+            Page::Main => ["Resume", "Display", "Cards in fights", "Keyboard controls", "Controller controls", "Language", "Restart the game", "Quit to desktop"]
                 .iter()
-                .map(|l| (l.to_string(), String::new()))
+                .enumerate()
+                .map(|(i, l)| (l.to_string(), if i == LANGUAGE { self.language() } else { String::new() }))
                 .collect(),
             Page::Display => vec![
                 ("Resolution".into(), format!("{}x  ({} x {})", s.resolution, 400 * s.resolution, 240 * s.resolution)),
@@ -214,6 +221,12 @@ impl Menu {
         }
     }
 
+    fn language(&self) -> String {
+        let english = self.settings.english && self.running.english_installed;
+        let name = if english { "English" } else { "Japanese" };
+        if english == self.running.english { name.into() } else { format!("{name}, after a restart") }
+    }
+
     /// The line under the rows, what the chosen row does.
     fn help(&self) -> String {
         if !self.notice.is_empty() {
@@ -225,8 +238,11 @@ impl Menu {
                 _ => "Press the controller's button for it. Esc leaves it as it was.".into(),
             };
         }
-        let r = &self.running;
+        let (r, s) = (&self.running, &self.settings);
         match (self.page, self.row) {
+            (Page::Main, LANGUAGE) if !r.english_installed => "For English, put the English patch in the data folder. The README says how.".into(),
+            (Page::Main, LANGUAGE) if s.english != r.english => "It changes when the game starts again. Save in the game first, then choose Restart the game.".into(),
+            (Page::Main, LANGUAGE) => "English with the fan translation, or the original Japanese. Both use the same saves.".into(),
             (Page::Display, 0) => format!("How sharp the 3D is. Higher needs a faster graphics card. It applies when the menu closes. Now {}x.", r.resolution),
             (Page::Display, 1) if r.hd_installed => "Characters, faces and backgrounds redrawn sharper by AI from your copy of the game. Off shows the original drawings.".into(),
             (Page::Display, 1) => "Sharper characters and backgrounds, made by AI from your copy of the game. The README says how to make them.".into(),
@@ -343,6 +359,7 @@ impl Menu {
         let s = &mut self.settings;
         let cycle = |at: usize, len: usize| ((at as i32 + step).rem_euclid(len as i32)) as usize;
         match (self.page, self.row) {
+            (Page::Main, LANGUAGE) if self.running.english_installed => s.english = !s.english,
             (Page::Display, 0) => s.resolution = (s.resolution as i32 + step).clamp(1, 8) as u32,
             (Page::Display, 1) if self.running.hd_installed => s.hd_art = !s.hd_art,
             (Page::Display, 2) => s.fullscreen = !s.fullscreen,
@@ -377,8 +394,8 @@ impl Menu {
             (Page::Main, 2) => self.open_page(Page::Card),
             (Page::Main, 3) => self.open_page(Page::Keys),
             (Page::Main, 4) => self.open_page(Page::Controls),
-            (Page::Main, 5) => self.open_page(Page::Restart),
-            (Page::Main, 6) => return Some(Effect::Quit),
+            (Page::Main, 6) => self.open_page(Page::Restart),
+            (Page::Main, 7) => return Some(Effect::Quit),
             (Page::Keys, row) | (Page::Controls, row) if row < ACTIONS.len() => self.listening = true,
             (Page::Keys, _) => self.settings.reset_keys(),
             (Page::Controls, _) => self.settings.reset_controls(),
@@ -463,6 +480,7 @@ impl Menu {
     fn steps(&self) -> bool {
         match (self.page, self.row) {
             (Page::Display, 1) => self.running.hd_installed,
+            (Page::Main, LANGUAGE) => self.running.english_installed,
             (page, _) => matches!(page, Page::Display | Page::Card),
         }
     }
@@ -571,6 +589,27 @@ mod tests {
         menu.running.hd_installed = true;
         menu.input(Input::Accept);
         assert!(!menu.settings.hd_art);
+    }
+
+    #[test]
+    fn the_language_is_chosen_only_with_the_patch_and_waits_for_a_restart() {
+        let mut menu = menu();
+        menu.select(LANGUAGE);
+        menu.input(Input::Accept);
+        assert!(menu.settings.english);
+        assert_eq!(menu.language(), "Japanese");
+        menu.running.english_installed = true;
+        menu.running.english = true;
+        assert_eq!(menu.language(), "English");
+        menu.input(Input::Right);
+        assert!(!menu.settings.english);
+        assert_eq!(menu.language(), "Japanese, after a restart");
+        // the row under it asks before it restarts, and comes back to itself
+        menu.input(Input::Down);
+        menu.input(Input::Accept);
+        assert_eq!(menu.page, Page::Restart);
+        menu.input(Input::Back);
+        assert_eq!((menu.page, menu.row), (Page::Main, LANGUAGE + 1));
     }
 
     #[test]

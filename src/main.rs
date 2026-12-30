@@ -21,6 +21,7 @@ struct Options {
     game: Option<PathBuf>,
     data: PathBuf,
     /// What the command line sets over the options the player chose in the menu.
+    english: Option<bool>,
     resolution: Option<u32>,
     fullscreen: bool,
     smoothing: Option<settings::Switch>,
@@ -44,11 +45,13 @@ struct Options {
     menu: Option<(String, usize)>,
     /// Testing: the frames to turn the upscaled story art off or on at, as the menu would.
     switch_hd_art: Vec<u64>,
+    /// Testing: a frame to choose the other language at, as the menu would.
+    switch_language: Option<u64>,
     /// Testing: a resolution to change to at a frame, as the menu would, as `13200:2`.
     rescale_at: Option<(u64, u32)>,
 }
 
-const USAGE: &str = "prisma-illya [--game FILE] [--data DIR] [--resolution 1-8] [--fullscreen] [--interpolation auto|on|off] [--no-interpolation] [--panel auto|always|hidden] [--panel-corner bottom-right|bottom-left|top-left|top-right]\nEsc in the game opens the options.";
+const USAGE: &str = "prisma-illya [--game FILE] [--data DIR] [--language english|japanese] [--resolution 1-8] [--fullscreen] [--interpolation auto|on|off] [--no-interpolation] [--panel auto|always|hidden] [--panel-corner bottom-right|bottom-left|top-left|top-right]\nEsc in the game opens the options.";
 
 /// Where the saves, settings and caches go by default.
 fn default_data() -> PathBuf {
@@ -65,6 +68,7 @@ impl Options {
         let mut options = Options {
             game: None,
             data: default_data(),
+            english: None,
             resolution: None,
             fullscreen: false,
             smoothing: None,
@@ -81,6 +85,7 @@ impl Options {
             menu: None,
             rescale_at: None,
             switch_hd_art: Vec::new(),
+            switch_language: None,
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -92,6 +97,7 @@ impl Options {
             match flag.as_str() {
                 "--game" => options.game = Some(PathBuf::from(value()?)),
                 "--data" => options.data = PathBuf::from(value()?),
+                "--language" => options.english = Some(settings::parse_language(&value()?).ok_or("--language takes english or japanese")?),
                 "--resolution" => {
                     options.resolution = Some(value()?.parse().ok().filter(|r| (1..=8).contains(r)).ok_or("--resolution takes 1 to 8")?)
                 }
@@ -120,6 +126,7 @@ impl Options {
                     options.rescale_at = Some((frame.parse()?, scale.parse()?));
                 }
                 "--switch-hd-art" => options.switch_hd_art = value()?.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?,
+                "--switch-language" => options.switch_language = Some(value()?.parse()?),
                 "--menu" => {
                     let spec = value()?;
                     let (page, row) = spec.split_once(':').unwrap_or((&spec, "0"));
@@ -231,6 +238,9 @@ fn pick_game() -> Result<Option<PathBuf>> {
 
 /// The options as the command line changes them, for this run only.
 fn with_options(mut settings: settings::Settings, options: &Options) -> settings::Settings {
+    if let Some(english) = options.english {
+        settings.english = english;
+    }
     if let Some(resolution) = options.resolution {
         settings.resolution = resolution;
     }
@@ -263,10 +273,13 @@ fn start(
     state: Option<&[u8]>,
 ) -> Result<(zakuro_core::System, menu::Running)> {
     let game = options.game.as_deref().expect("chosen before");
+    let english_installed = engine::english_installed(&options.data);
+    let english = settings.english && english_installed;
     let mut system = engine::boot(
         game,
         engine::Boot {
             data: &options.data,
+            english,
             resolution: settings.resolution,
             interpolate: settings.smoothing != settings::Switch::Off,
             device,
@@ -289,7 +302,8 @@ fn start(
         system.gpu.set_texture_pack(hd_art);
     }
     println!(
-        "display gpu={} scale={} interpolation={}",
+        "display language={} gpu={} scale={} interpolation={}",
+        if english { "english" } else { "japanese" },
         system.gpu.draws_on_gpu(),
         system.gpu.scale(),
         system.gpu.interpolates()
@@ -300,6 +314,8 @@ fn start(
         in_between: system.gpu.interpolates(),
         vsync: true,
         hd_installed,
+        english_installed,
+        english,
     };
     Ok((system, running))
 }
@@ -506,6 +522,9 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
         if options.switch_hd_art.contains(&frame) {
             menu.settings.hd_art = !menu.settings.hd_art;
         }
+        if options.switch_language == Some(frame) {
+            menu.settings.english = !menu.settings.english;
+        }
         // what the menu changed, applied as it changes
         if menu.settings != applied {
             let was = applied.clone();
@@ -543,6 +562,9 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
             if options.resolution.is_some() && keep.resolution == given.resolution {
                 keep.resolution = saved.resolution;
             }
+            if options.english.is_some() && keep.english == given.english {
+                keep.english = saved.english;
+            }
             keep.save(&options.data);
         }
         for effect in effects {
@@ -564,7 +586,9 @@ fn play(options: &Options, renderer: mido::presenter::Renderer, startup: &mut mi
         if !menu.open && applied.resolution != menu.running.resolution && hardware {
             let state = system.save_state()?;
             drop(system);
-            let (fresh, running) = start(options, &applied, device.clone(), hardware, Some(&state))?;
+            // the state holds the game's code, so it goes on in the language it started in
+            let same = settings::Settings { english: menu.running.english, ..applied.clone() };
+            let (fresh, running) = start(options, &same, device.clone(), hardware, Some(&state))?;
             system = fresh;
             menu.running = running;
             screens_before = [None; 2];
