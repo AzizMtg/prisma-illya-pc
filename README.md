@@ -2,7 +2,7 @@
 
 Fate/kaleid liner Prisma Illya (3DS, Japan) as a PC game on one screen. It needs your own decrypted copy of the game (.3ds or .cci), and holds no part of it.
 
-**Early version.** The title, menus, story, map, deck editor and fights run at full speed on one screen. Not checked yet: a full playthrough, saving, the gallery, multiplayer and the ending video.
+**Early version.** The title, menus, story, map, deck editor, gallery and fights run on one screen, and saving and loading work, in English and Japanese. Not checked yet: a full playthrough, multiplayer, the ending video, and PCs other than the one it was made on.
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 

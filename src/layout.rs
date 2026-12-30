@@ -208,7 +208,8 @@ fn map_light(bottom: &Native) -> Option<f32> {
                 }
             }
         }
-        if greens.len() < xs.len() * ys.len() / 4 {
+        // the Japanese names fill their plates more, the school's leaves a quarter of its own
+        if greens.len() < xs.len() * ys.len() / 7 {
             return None;
         }
         greens.sort_unstable();
